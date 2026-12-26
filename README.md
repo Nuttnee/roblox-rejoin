@@ -12,16 +12,32 @@ không kênh điều khiển từ xa. Mọi hành vi nằm trong hai file bạn 
   khác, nên không có root thì không giám sát đáng tin được (xem *Hạn chế*).
 - Tùy chọn: **Termux:Boot** nếu muốn tự chạy khi khởi động.
 
-## Cài
+## Cài nhanh (dán nguyên khối vào Termux)
+
+Dán cả khối dưới vào Termux rồi Enter — nó nâng cấp gói (sửa luôn lỗi
+`git` / `libcrypto`), cài `git` + `openssl`, tải repo, cấp quyền chạy và chạy
+`detect`:
 
 ```bash
-pkg install -y bash
-cd ~
-# chép thư mục roblox-rejoin vào đây, rồi:
-cd roblox-rejoin
-chmod +x roblox-rejoin.sh
-# Nếu script báo lỗi lạ ở dòng đầu, có thể do xuống dòng kiểu Windows:
-sed -i 's/\r$//' roblox-rejoin.sh rejoin.conf
+yes | pkg upgrade && pkg install -y git openssl && \
+cd ~ && rm -rf roblox-rejoin && \
+git clone https://github.com/Nuttnee/roblox-rejoin.git && \
+cd roblox-rejoin && chmod +x roblox-rejoin.sh && \
+sed -i 's/\r$//' roblox-rejoin.sh rejoin.conf && \
+./roblox-rejoin.sh detect
+```
+
+Sau đó điền cấu hình rồi chạy:
+
+```bash
+nano rejoin.conf     # điền PACKAGE + PLACE_ID (hoặc PRIVATE_SERVER_LINK)
+./roblox-rejoin.sh run
+```
+
+Lần sau muốn cập nhật bản mới nhất:
+
+```bash
+cd ~/roblox-rejoin && git pull
 ```
 
 ## Cấu hình (3 bước)
