@@ -106,6 +106,23 @@ clone, không lộn), và canh rejoin từng clone. Vì chỉ một app foregrou
 một thời điểm, chế độ nhiều clone **chỉ canh theo tiến trình bị chết** (bỏ qua
 foreground/logcat). Roblox gốc (1 app) thì để `LAUNCH_ACTIVITY` trống.
 
+## Rejoin TỪ TRONG GAME (kiểu QH) — `autorejoin.lua`
+
+Nhanh nhất là bắt disconnect **ngay trong game** rồi teleport lại, khỏi tắt/mở
+app. Cần một executor (Delta…) trong từng clone. Dán 1 dòng này vào executor:
+
+```lua
+loadstring(game:HttpGet("https://raw.githubusercontent.com/Nuttnee/roblox-rejoin/main/autorejoin.lua"))()
+```
+
+Nó: nhớ PlaceId + JobId server đang ở → khi mất kết nối (hoặc hiện prompt
+"Reconnect") teleport lại đúng VIP server; kèm **anti-AFK** chặn kick 20 phút.
+Không đụng cookie, không gửi gì ra ngoài — khác hẳn QH (QH thêm cookie pool +
+điều khiển từ xa để gom acc; phần đó bị bỏ).
+
+Dùng kèm bản bash: đặt `REJOIN_EVERY=0` và để bash chỉ lo **app bị crash hẳn**
+(mở lại app), còn Lua lo **rớt khi đang trong game** (teleport lại, nhanh).
+
 ## Dùng
 
 ```bash
