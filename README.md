@@ -74,6 +74,22 @@ Dán nguyên link vào `PRIVATE_SERVER_LINK=` trong `rejoin.conf`. Khi đó mỗ
 văng, script mở thẳng link này để vào lại **đúng VIP server** đó, ưu tiên hơn
 `PLACE_ID`. Để trống nếu muốn vào server công khai theo `PLACE_ID`.
 
+## Nhiều app clone (multi-instance)
+
+Nếu bạn chạy nhiều Roblox clone (ví dụ app nhân bản để farm nhiều acc), khai báo
+tất cả gói vào `PACKAGES`, cách nhau bằng dấu cách — nó thay cho `PACKAGE`:
+
+```
+PACKAGES="vip.qixovboecvuq vip.bborxqoypqmv"
+```
+
+Lấy tên gói clone: `su -c "pm list packages -3" | grep -iE 'roblox|vip\.'`
+
+Script sẽ mở từng clone bằng `am start -p <gói>` (không hiện bảng chọn app) vào
+cùng đích (`PLACE_ID` hoặc `PRIVATE_SERVER_LINK`), và canh rejoin từng clone.
+Vì chỉ một app foreground được tại một thời điểm, chế độ nhiều clone **chỉ canh
+theo tiến trình bị chết** (bỏ qua foreground/logcat).
+
 ## Dùng
 
 ```bash

@@ -1,12 +1,13 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# roblox-rejoin — giám sát Roblox trên Android/Termux và mở lại khi văng.
-# Hoàn toàn cục bộ: không gửi dữ liệu đi đâu, không đụng cookie, không điều
-# khiển từ xa. Mọi hành vi nằm trong file này.
+# roblox-rejoin — giám sát Roblox (hoặc nhiều app clone) trên Android/Termux và
+# mở lại khi văng. Chạy cục bộ: không gửi dữ liệu đi đâu, không đụng cookie,
+# không điều khiển từ xa. Mọi hành vi nằm trong file này.
 #
-# Dùng:  ./roblox-rejoin.sh [run|open|detect|stop|install-boot|help]
+# Dùng:  ./roblox-rejoin.sh [run|setup|open|detect|stop|install-boot|help]
 
 # ---- mặc định (ghi đè bởi rejoin.conf) ----
 PACKAGE=""
+PACKAGES=""
 DEEPLINK="roblox://placeID={PLACE_ID}"
 PLACE_ID=""
 PRIVATE_SERVER_LINK=""
@@ -27,7 +28,7 @@ CONF="${REJOIN_CONF:-$SCRIPT_DIR/rejoin.conf}"
 [ -f "$CONF" ] && . "$CONF"
 
 PIDFILE="$HOME/.roblox-rejoin.pid"
-FLAG="$HOME/.roblox-rejoin.disc"     # cờ báo disconnect từ bộ theo dõi logcat
+FLAG="$HOME/.roblox-rejoin.disc"
 LOGCAT_PID=""
 
 log() {
@@ -36,40 +37,62 @@ log() {
     echo "$msg" >> "$LOG_FILE" 2>/dev/null
 }
 
-# ---- phát hiện root. Việc đọc tiến trình/foreground của app KHÁC trên
-# Android bị chặn với tiến trình không phải root, nên root là cần thiết để
-# giám sát đáng tin cậy. ----
+# ---- root. Android chặn tiến trình thường đọc trạng thái app khác và không cho
+# force-stop, nên cần root để giám sát đáng tin. ----
 ROOT=0
 if command -v su >/dev/null 2>&1 && su -c "id -u" 2>/dev/null | grep -q '^0$'; then
     ROOT=1
 fi
 
-# Chạy một lệnh với quyền cao nhất có được.
 run_priv() {
-    if [ "$ROOT" = 1 ]; then
-        su -c "$*"
-    else
-        sh -c "$*"
-    fi
+    if [ "$ROOT" = 1 ]; then su -c "$*"; else sh -c "$*"; fi
 }
 
-app_pid() {
-    [ -n "$PACKAGE" ] || return 0
-    run_priv "pidof $PACKAGE" 2>/dev/null
+# Danh sách gói cần quản: PACKAGES nếu có, không thì PACKAGE.
+pkg_list() {
+    if [ -n "$PACKAGES" ]; then echo "$PACKAGES"; else echo "$PACKAGE"; fi
 }
 
-# Dòng ResumedActivity hiện tại (app đang hiển thị).
+pkg_pid() {
+    [ -n "$1" ] || return 0
+    run_priv "pidof $1" 2>/dev/null
+}
+
 resumed_activity() {
     run_priv "dumpsys activity activities 2>/dev/null | grep -m1 -E 'ResumedActivity|mResumedActivity'" 2>/dev/null
 }
 
-app_is_foreground() {
-    [ -n "$PACKAGE" ] || return 1
-    resumed_activity | grep -q "$PACKAGE"
+# URL đích: PRIVATE_SERVER_LINK > DEEPLINK+PLACE_ID > (rỗng -> launcher).
+target_url() {
+    if [ -n "$PRIVATE_SERVER_LINK" ]; then
+        printf '%s' "$PRIVATE_SERVER_LINK"
+    elif [ -n "$DEEPLINK" ] && [ -n "$PLACE_ID" ]; then
+        printf '%s' "${DEEPLINK//\{PLACE_ID\}/$PLACE_ID}"
+    fi
 }
 
-# Kiểm tra kết nối bằng cách mở TCP tới NET_CHECK (host:port). Dùng /dev/tcp
-# của bash nên không phụ thuộc ping (ping hay bị chặn trên Android).
+# Mở một gói cụ thể vào đích. -p ghim intent vào đúng gói đó -> không hiện bảng
+# chọn app khi có nhiều clone cùng nhận link roblox.
+launch_pkg() {
+    local pkg="$1" url; url="$(target_url)"
+    if [ -n "$url" ]; then
+        log "mở [$pkg]: $url"
+        run_priv "am start -a android.intent.action.VIEW -d '$url' -p $pkg" >/dev/null 2>&1
+    else
+        log "mở [$pkg] bằng launcher"
+        run_priv "monkey -p $pkg -c android.intent.category.LAUNCHER 1" >/dev/null 2>&1
+    fi
+}
+
+force_stop_pkg() {
+    local pkg="$1"
+    log "force-stop [$pkg]"
+    run_priv "am force-stop $pkg" >/dev/null 2>&1
+    if [ "$CLEAR_CACHE" = 1 ]; then
+        run_priv "rm -rf /data/data/$pkg/cache/* /data/data/$pkg/app_webview/Default/Cache/*" >/dev/null 2>&1
+    fi
+}
+
 net_ok() {
     local h="${NET_CHECK%:*}" p="${NET_CHECK##*:}"
     timeout 3 bash -c "exec 3<>/dev/tcp/$h/$p" 2>/dev/null
@@ -79,78 +102,27 @@ wait_for_net() {
     local tries=0
     until net_ok; do
         tries=$((tries + 1))
-        if [ "$tries" -ge "$NET_MAX_TRIES" ]; then
-            log "mạng vẫn chưa lên sau $tries lần thử — vẫn thử mở app"
-            return 0
-        fi
+        [ "$tries" -ge "$NET_MAX_TRIES" ] && { log "mạng chưa lên sau $tries lần — vẫn thử"; return 0; }
         sleep 3
     done
 }
 
-# Force-stop app (và tùy chọn xóa cache) trước khi mở lại — "hard rejoin".
-force_stop() {
-    [ -n "$PACKAGE" ] || return 0
-    log "force-stop $PACKAGE"
-    run_priv "am force-stop $PACKAGE" >/dev/null 2>&1
-    if [ "$CLEAR_CACHE" = 1 ]; then
-        log "xóa cache $PACKAGE"
-        run_priv "rm -rf /data/data/$PACKAGE/cache/* /data/data/$PACKAGE/app_webview/Default/Cache/*" >/dev/null 2>&1
-    fi
-}
-
-# Chọn đích rồi mở app. Ưu tiên: PRIVATE_SERVER_LINK > DEEPLINK+PLACE_ID > launcher.
-launch_app() {
-    local url=""
-    if [ -n "$PRIVATE_SERVER_LINK" ]; then
-        url="$PRIVATE_SERVER_LINK"
-    elif [ -n "$DEEPLINK" ] && [ -n "$PLACE_ID" ]; then
-        url="${DEEPLINK//\{PLACE_ID\}/$PLACE_ID}"
-    fi
-    if [ -n "$url" ]; then
-        log "mở: $url"
-        run_priv "am start -a android.intent.action.VIEW -d '$url'" >/dev/null 2>&1
-    elif [ -n "$PACKAGE" ]; then
-        log "mở app bằng launcher: $PACKAGE"
-        run_priv "monkey -p $PACKAGE -c android.intent.category.LAUNCHER 1" >/dev/null 2>&1
-    else
-        log "LỖI: chưa đặt PRIVATE_SERVER_LINK, hoặc PACKAGE + (DEEPLINK & PLACE_ID)"
-        return 1
-    fi
-}
-
-# Mở lại đầy đủ: hard-stop (nếu bật) rồi mở đích.
-do_rejoin() {
-    [ "$HARD_REJOIN" = 1 ] && { force_stop; sleep 1; }
-    launch_app
-}
-
 start_logcat_watch() {
     [ "$WATCH_LOGCAT" = 1 ] || return 0
-    if [ "$ROOT" != 1 ]; then
-        log "WATCH_LOGCAT bật nhưng không có root — bỏ qua theo dõi logcat"
-        return 0
-    fi
+    [ "$ROOT" = 1 ] || { log "WATCH_LOGCAT bật nhưng không root — bỏ qua"; return 0; }
     : > "$FLAG"
     run_priv "logcat -c" 2>/dev/null
-    # Chạy nền: lọc các dòng disconnect, mỗi dòng khớp ghi vào file cờ.
     (
         run_priv "logcat" 2>/dev/null \
         | grep --line-buffered -iE "$DISCONNECT_REGEX" \
-        | while IFS= read -r line; do
-            echo "$line" >> "$FLAG"
-        done
+        | while IFS= read -r line; do echo "$line" >> "$FLAG"; done
     ) &
     LOGCAT_PID=$!
     log "theo dõi logcat (pid $LOGCAT_PID)"
 }
 
-disconnect_flagged() {
-    [ -s "$FLAG" ]
-}
-
-clear_flag() {
-    : > "$FLAG" 2>/dev/null
-}
+disconnect_flagged() { [ -s "$FLAG" ]; }
+clear_flag() { : > "$FLAG" 2>/dev/null; }
 
 cleanup() {
     [ -n "$LOGCAT_PID" ] && kill "$LOGCAT_PID" 2>/dev/null
@@ -159,19 +131,24 @@ cleanup() {
     exit 0
 }
 
+# ---- lệnh ----
+
 cmd_detect() {
     echo "== root =="
     [ "$ROOT" = 1 ] && echo "có root" || echo "KHÔNG root (giám sát sẽ không đáng tin — xem README)"
     echo
-    echo "== các gói chứa 'roblox' =="
-    run_priv "pm list packages 2>/dev/null" | grep -i roblox || echo "(không thấy; cần root để liệt kê gói của app khác)"
+    echo "== gói đã cấu hình =="
+    echo "PACKAGE=$PACKAGE   PACKAGES=$PACKAGES"
+    echo
+    echo "== các gói nhận link roblox / clone =="
+    run_priv "pm list packages -3 2>/dev/null" | grep -iE 'roblox|vip\.|delta|clone' || echo "(không thấy; cần root, hoặc chưa cài)"
     echo
     echo "== app đang hiển thị (ResumedActivity) =="
     resumed_activity || echo "(không đọc được — cần root)"
 }
 
-# Ghi/đổi một khóa trong file config, giữ nguyên phần còn lại. Thuần bash nên
-# giá trị chứa ký tự lạ (link có ? & =) vẫn an toàn.
+# Ghi/đổi một khóa trong config, giữ nguyên phần còn lại. Thuần bash nên giá trị
+# chứa ký tự lạ (link có ? & =) vẫn an toàn.
 set_conf() {
     local key="$1" val="$2" f="$CONF" tmp="$CONF.tmp.$$" found=0 line
     while IFS= read -r line || [ -n "$line" ]; do
@@ -185,37 +162,40 @@ set_conf() {
     mv "$tmp" "$f"
 }
 
-# Nhập cấu hình từng bước (dễ hơn sửa file tay trên điện thoại).
 cmd_setup() {
     echo "=== Thiết lập roblox-rejoin (Enter = giữ mặc định) ==="
     local ans
-    read -r -p "Tên gói Roblox [${PACKAGE:-com.roblox.client}]: " ans
-    [ -z "$ans" ] && ans="${PACKAGE:-com.roblox.client}"
-    set_conf PACKAGE "$ans"
+    read -r -p "Tên gói Roblox (cách nhau dấu cách nếu nhiều clone) [${PACKAGES:-${PACKAGE:-com.roblox.client}}]: " ans
+    [ -z "$ans" ] && ans="${PACKAGES:-${PACKAGE:-com.roblox.client}}"
+    case "$ans" in
+        *" "*) set_conf PACKAGES "$ans"; set_conf PACKAGE "" ;;
+        *)     set_conf PACKAGE "$ans"; set_conf PACKAGES "" ;;
+    esac
 
     echo
     echo "Đích rejoin:  1) Place ID (server công khai)   2) Private server (VIP) link"
     read -r -p "Chọn [1/2]: " ans
     if [ "$ans" = "2" ]; then
         read -r -p "Dán link VIP server: " ans
-        set_conf PRIVATE_SERVER_LINK "$ans"
-        set_conf PLACE_ID ""
+        set_conf PRIVATE_SERVER_LINK "$ans"; set_conf PLACE_ID ""
     else
         read -r -p "Nhập Place ID (số): " ans
-        set_conf PLACE_ID "$ans"
-        set_conf PRIVATE_SERVER_LINK ""
+        set_conf PLACE_ID "$ans"; set_conf PRIVATE_SERVER_LINK ""
     fi
 
     echo
     echo "Đã lưu vào $CONF:"
-    grep -E '^(PACKAGE|PLACE_ID|PRIVATE_SERVER_LINK)=' "$CONF"
+    grep -E '^(PACKAGE|PACKAGES|PLACE_ID|PRIVATE_SERVER_LINK)=' "$CONF"
     echo
     echo "Chạy ngay: ./roblox-rejoin.sh run"
 }
 
 cmd_open() {
     wait_for_net
-    launch_app
+    local pkg
+    for pkg in $(pkg_list); do
+        [ -n "$pkg" ] && { launch_pkg "$pkg"; sleep 2; }
+    done
 }
 
 cmd_stop() {
@@ -223,7 +203,6 @@ cmd_stop() {
         kill "$(cat "$PIDFILE")" 2>/dev/null
         echo "đã gửi tín hiệu dừng tới pid $(cat "$PIDFILE")"
     else
-        # dự phòng: tìm theo tên script
         pkill -f "roblox-rejoin.sh run" 2>/dev/null && echo "đã dừng (theo tên)" || echo "không thấy tiến trình đang chạy"
     fi
     rm -f "$PIDFILE" 2>/dev/null
@@ -234,7 +213,6 @@ cmd_install_boot() {
     mkdir -p "$boot"
     cat > "$boot/roblox-rejoin.boot.sh" <<EOF
 #!/data/data/com.termux/files/usr/bin/bash
-# Tự chạy roblox-rejoin khi thiết bị khởi động (Termux:Boot).
 termux-wake-lock 2>/dev/null
 exec "$SCRIPT_DIR/roblox-rejoin.sh" run
 EOF
@@ -244,54 +222,58 @@ EOF
 }
 
 cmd_run() {
-    if [ -z "$PACKAGE" ]; then
-        log "LỖI: PACKAGE trống. Chạy './roblox-rejoin.sh detect' rồi điền vào rejoin.conf"
-        exit 1
-    fi
+    local pkgs; pkgs="$(pkg_list)"
+    [ -z "$pkgs" ] && { log "LỖI: chưa đặt PACKAGE/PACKAGES. Chạy 'setup' hoặc sửa rejoin.conf"; exit 1; }
     if [ -z "$PRIVATE_SERVER_LINK" ] && [ -z "$PLACE_ID" ]; then
-        log "LƯU Ý: chưa có PRIVATE_SERVER_LINK lẫn PLACE_ID — chỉ mở app, không vào place/VIP cụ thể"
+        log "LƯU Ý: chưa có đích (PLACE_ID/PRIVATE_SERVER_LINK) — chỉ mở app, không vào place/VIP cụ thể"
     fi
-    if [ "$ROOT" != 1 ]; then
-        log "CẢNH BÁO: không có root. Không đọc được tiến trình/foreground của Roblox,"
-        log "nên chế độ giám sát sẽ không hoạt động đúng. Dùng 'open' để mở app, hoặc"
-        log "cấp root. Xem phần hạn chế trong README."
-    fi
+    [ "$ROOT" != 1 ] && log "CẢNH BÁO: không root — không đọc được tiến trình app, giám sát sẽ không chạy đúng (xem README)"
 
     echo $$ > "$PIDFILE"
     trap cleanup INT TERM
-    log "bắt đầu (root=$ROOT, pkg=$PACKAGE, target=${PRIVATE_SERVER_LINK:-place:${PLACE_ID:-none}})"
 
-    start_logcat_watch
+    local multi=0
+    [ "$(echo "$pkgs" | wc -w)" -gt 1 ] && multi=1
+    log "bắt đầu (root=$ROOT, multi=$multi, pkgs=$pkgs, target=${PRIVATE_SERVER_LINK:-place:${PLACE_ID:-none}})"
 
-    local launched_at=0 now diff need reason
-    # Nếu app chưa chạy thì mở ngay.
-    if [ -z "$(app_pid)" ]; then
-        wait_for_net; launch_app; launched_at=$(date +%s); clear_flag
-    fi
+    # Nhiều clone: chỉ 1 app foreground được, nên multi-mode canh theo tiến trình
+    # chết. logcat disconnect không gắn được với clone nào -> chỉ dùng khi 1 gói.
+    [ "$multi" = 0 ] && start_logcat_watch
+
+    declare -A LAST
+    local pkg now diff need reason
+
+    # Mở lần đầu các app chưa chạy.
+    for pkg in $pkgs; do
+        if [ -z "$(pkg_pid "$pkg")" ]; then
+            wait_for_net
+            [ "$HARD_REJOIN" = 1 ] && { force_stop_pkg "$pkg"; sleep 1; }
+            launch_pkg "$pkg"; sleep 2
+        fi
+        LAST[$pkg]=$(date +%s)
+    done
 
     while true; do
-        now=$(date +%s)
-        diff=$((now - launched_at))
-        need=0; reason=""
-
-        if [ -z "$(app_pid)" ]; then
-            need=1; reason="tiến trình Roblox đã chết"
-        elif [ "$REQUIRE_FOREGROUND" = 1 ] && ! app_is_foreground; then
-            need=1; reason="Roblox không còn ở foreground"
-        elif disconnect_flagged; then
-            need=1; reason="log báo mất kết nối"
-        fi
-
-        # Chỉ rejoin khi đã qua thời gian ân hạn sau lần mở gần nhất.
-        if [ "$need" = 1 ] && [ "$diff" -ge "$LAUNCH_GRACE" ]; then
-            log "phát hiện văng: $reason -> rejoin sau ${REJOIN_DELAY}s"
-            wait_for_net
-            sleep "$REJOIN_DELAY"
-            clear_flag
-            do_rejoin
-            launched_at=$(date +%s)
-        fi
-
+        for pkg in $pkgs; do
+            now=$(date +%s); diff=$((now - ${LAST[$pkg]:-0}))
+            need=0; reason=""
+            if [ -z "$(pkg_pid "$pkg")" ]; then
+                need=1; reason="tiến trình chết"
+            elif [ "$multi" = 0 ] && [ "$REQUIRE_FOREGROUND" = 1 ] && ! resumed_activity | grep -q "$pkg"; then
+                need=1; reason="không ở foreground"
+            elif [ "$multi" = 0 ] && disconnect_flagged; then
+                need=1; reason="log báo mất kết nối"; clear_flag
+            fi
+            if [ "$need" = 1 ] && [ "$diff" -ge "$LAUNCH_GRACE" ]; then
+                log "rejoin [$pkg]: $reason (sau ${REJOIN_DELAY}s)"
+                wait_for_net
+                sleep "$REJOIN_DELAY"
+                clear_flag
+                [ "$HARD_REJOIN" = 1 ] && { force_stop_pkg "$pkg"; sleep 1; }
+                launch_pkg "$pkg"
+                LAST[$pkg]=$(date +%s)
+            fi
+        done
         sleep "$CHECK_INTERVAL"
     done
 }
@@ -306,12 +288,13 @@ case "${1:-run}" in
     help|-h|--help)
         cat <<EOF
 roblox-rejoin — giám sát & mở lại Roblox (Android/Termux), chạy cục bộ.
+Hỗ trợ nhiều app clone cùng lúc (PACKAGES="gói1 gói2").
 
 Lệnh:
   run            Giám sát và tự rejoin (mặc định).
   setup          Nhập cấu hình từng bước (dễ nhất, khỏi sửa file tay).
-  open           Mở app Roblox một lần rồi thoát.
-  detect         Dò root, liệt kê gói Roblox, xem app đang hiển thị.
+  open           Mở (tất cả) app một lần rồi thoát.
+  detect         Dò root, liệt kê gói/clone, xem app đang hiển thị.
   stop           Dừng tiến trình giám sát đang chạy.
   install-boot   Tạo script tự chạy khi khởi động (Termux:Boot).
   help           Hiện trợ giúp này.
