@@ -210,7 +210,11 @@ cmd_open() {
     wait_for_net
     local pkg
     for pkg in $(pkg_list); do
-        [ -n "$pkg" ] && { launch_pkg "$pkg"; sleep 2; }
+        [ -z "$pkg" ] && continue
+        # HARD_REJOIN: tắt hẳn rồi mở lại -> ép vào game kể cả khi app đang đứng ở
+        # Home (mở đè lên app đang chạy chỉ đưa ra trước, không nhảy vào server).
+        [ "$HARD_REJOIN" = 1 ] && { force_stop_pkg "$pkg"; sleep 1; }
+        launch_pkg "$pkg"; sleep 2
     done
 }
 
@@ -269,11 +273,13 @@ cmd_run() {
     declare -A LAST
     local pkg now diff need reason
 
-    # Mở lần đầu các app chưa chạy.
+    # Mở lần đầu: HARD_REJOIN -> tắt hẳn + mở lại từng clone để CHẮC CHẮN vào game
+    # (clone đứng ở Home vẫn "sống"; nếu chỉ kiểm tiến trình sẽ bỏ sót, không vào).
     for pkg in $pkgs; do
-        if [ -z "$(pkg_pid "$pkg")" ]; then
-            wait_for_net
-            [ "$HARD_REJOIN" = 1 ] && { force_stop_pkg "$pkg"; sleep 1; }
+        wait_for_net
+        if [ "$HARD_REJOIN" = 1 ]; then
+            force_stop_pkg "$pkg"; sleep 1; launch_pkg "$pkg"; sleep 2
+        elif [ -z "$(pkg_pid "$pkg")" ]; then
             launch_pkg "$pkg"; sleep 2
         fi
         LAST[$pkg]=$(date +%s)
