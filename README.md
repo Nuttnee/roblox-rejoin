@@ -1,0 +1,116 @@
+# roblox-rejoin (bản sạch, Android/Termux)
+
+Giám sát Roblox trên Android/Termux và **tự mở lại khi văng/crash/mất kết nối**.
+Chạy hoàn toàn cục bộ: không gửi dữ liệu đi đâu, không đụng vào cookie/tài khoản,
+không kênh điều khiển từ xa. Mọi hành vi nằm trong hai file bạn đọc được:
+`roblox-rejoin.sh` và `rejoin.conf`.
+
+## Cần gì
+
+- **Termux** (bản F-Droid/GitHub, không dùng bản Play Store cũ).
+- **Root** — khuyến nghị mạnh. Android chặn tiến trình thường đọc trạng thái app
+  khác, nên không có root thì không giám sát đáng tin được (xem *Hạn chế*).
+- Tùy chọn: **Termux:Boot** nếu muốn tự chạy khi khởi động.
+
+## Cài
+
+```bash
+pkg install -y bash
+cd ~
+# chép thư mục roblox-rejoin vào đây, rồi:
+cd roblox-rejoin
+chmod +x roblox-rejoin.sh
+# Nếu script báo lỗi lạ ở dòng đầu, có thể do xuống dòng kiểu Windows:
+sed -i 's/\r$//' roblox-rejoin.sh rejoin.conf
+```
+
+## Cấu hình (3 bước)
+
+1. Tìm tên gói Roblox trên máy và kiểm tra root:
+   ```bash
+   ./roblox-rejoin.sh detect
+   ```
+2. Mở `rejoin.conf`, điền:
+   - `PACKAGE=` tên gói lấy từ bước 1 (vd `com.roblox.client`).
+   - Chọn MỘT đích rejoin:
+     - `PLACE_ID=` số Place ID (vào server công khai), **hoặc**
+     - `PRIVATE_SERVER_LINK=` dán link VIP server (vào đúng server riêng) —
+       link này được **ưu tiên hơn** `PLACE_ID`.
+   - `DEEPLINK=` mặc định `roblox://placeID={PLACE_ID}` (deeplink app Android).
+     Nếu bản Roblox của bạn không mở đúng, để `DEEPLINK=""` (chỉ mở app).
+   - `HARD_REJOIN=1` để force-stop app trước khi mở lại; `CLEAR_CACHE=1` để xóa
+     cache trước khi mở (cần root, **không** xóa dữ liệu đăng nhập).
+3. Chạy thử mở app:
+   ```bash
+   ./roblox-rejoin.sh open
+   ```
+
+## Rejoin bằng private server link (VIP)
+
+Trên web/app Roblox, vào VIP server của bạn → tạo/sao chép link mời. Dạng link:
+
+```
+https://www.roblox.com/share?code=XXXXXXXX&type=Server
+https://www.roblox.com/games/<placeId>?privateServerLinkCode=XXXXXXXX
+```
+
+Dán nguyên link vào `PRIVATE_SERVER_LINK=` trong `rejoin.conf`. Khi đó mỗi lần
+văng, script mở thẳng link này để vào lại **đúng VIP server** đó, ưu tiên hơn
+`PLACE_ID`. Để trống nếu muốn vào server công khai theo `PLACE_ID`.
+
+## Dùng
+
+```bash
+./roblox-rejoin.sh run      # giám sát + tự rejoin (Ctrl+C để dừng)
+./roblox-rejoin.sh stop     # dừng tiến trình giám sát đang chạy
+./roblox-rejoin.sh open     # chỉ mở app một lần
+./roblox-rejoin.sh detect   # dò gói Roblox + root + app đang hiển thị
+```
+
+Chạy nền và ghi log:
+```bash
+nohup ./roblox-rejoin.sh run >/dev/null 2>&1 &
+tail -f ~/roblox-rejoin.log
+```
+
+## Tự chạy khi khởi động (tùy chọn)
+
+```bash
+./roblox-rejoin.sh install-boot
+```
+Lệnh này tạo `~/.termux/boot/roblox-rejoin.boot.sh`. Cần cài app **Termux:Boot**
+và mở nó một lần để Android cho phép tự chạy.
+
+## Nó phát hiện văng thế nào
+
+Mỗi `CHECK_INTERVAL` giây, script coi là cần rejoin khi:
+
+1. **Tiến trình Roblox chết** (`pidof` rỗng) — crash hoặc bị đóng; hoặc
+2. **Roblox rời foreground** (nếu `REQUIRE_FOREGROUND=1`) — văng về home; hoặc
+3. **Log báo mất kết nối** — nếu `WATCH_LOGCAT=1`, một tiến trình nền lọc
+   `logcat` theo `DISCONNECT_REGEX` để bắt trường hợp bị kick/rớt *khi vẫn đang
+   trong app*.
+
+Khi cần rejoin: chờ mạng lên (kết nối TCP tới `NET_CHECK`) → đợi `REJOIN_DELAY`
+giây → (nếu `HARD_REJOIN=1`) force-stop app, tùy chọn xóa cache → mở lại vào đích
+theo thứ tự ưu tiên **PRIVATE_SERVER_LINK → PLACE_ID → launcher**. Sau mỗi lần mở
+có `LAUNCH_GRACE` giây ân hạn để qua màn loading, tránh mở lại liên tục.
+
+## Hạn chế (nói thẳng)
+
+- **Không root**: `pidof`, `dumpsys`, `logcat` của app khác đều bị chặn, nên cả
+  ba cách phát hiện ở trên đều không chạy. Khi đó script chỉ còn dùng được lệnh
+  `open`. Đây là giới hạn của Android, không phải thiếu tính năng.
+- `DISCONNECT_REGEX` là mẫu phỏng đoán chung. Nếu bản Roblox của bạn ghi log
+  khác, hãy chạy `su -c logcat` lúc bị rớt, xem dòng nào xuất hiện rồi thêm vào
+  regex trong `rejoin.conf`.
+- Deeplink `roblox://` có thể khác giữa Roblox quốc tế và bản VNG. Nếu không vào
+  đúng place, để `DEEPLINK=""` và chấp nhận chỉ mở app.
+- Chưa chạy thử trên thiết bị Android thật ở đây; đã kiểm cú pháp bash. Lần chạy
+  đầu nên theo dõi `~/roblox-rejoin.log` để chỉnh `LAUNCH_GRACE`/regex cho khớp máy.
+
+## Khác gì tool gốc
+
+Bản này **chỉ** làm việc rejoin. Đã bỏ hết: kênh WebSocket điều khiển từ xa,
+remote shell, chụp màn hình từ xa, pool/inject cookie tài khoản, license theo
+HWID, và cơ chế tự cập nhật bằng `git clone`. Không có binary đóng — chỉ script.

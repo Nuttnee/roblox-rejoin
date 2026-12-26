@@ -1,0 +1,4 @@
+# file sinh ra lúc chạy (không đưa lên repo)
+*.log
+.roblox-rejoin.pid
+.roblox-rejoin.disc
