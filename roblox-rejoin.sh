@@ -18,6 +18,7 @@ CHECK_INTERVAL=10
 REJOIN_DELAY=8
 LAUNCH_GRACE=45
 REQUIRE_FOREGROUND=1
+REJOIN_EVERY=0
 NET_CHECK=8.8.8.8:53
 NET_MAX_TRIES=40
 WATCH_LOGCAT=1
@@ -271,7 +272,7 @@ cmd_run() {
     [ "$multi" = 0 ] && start_logcat_watch
 
     declare -A LAST
-    local pkg now diff need reason
+    local pkg now diff need reason last_periodic
 
     # Mở lần đầu: HARD_REJOIN -> tắt hẳn + mở lại từng clone để CHẮC CHẮN vào game
     # (clone đứng ở Home vẫn "sống"; nếu chỉ kiểm tiến trình sẽ bỏ sót, không vào).
@@ -285,6 +286,7 @@ cmd_run() {
         LAST[$pkg]=$(date +%s)
     done
 
+    last_periodic=$(date +%s)
     while true; do
         for pkg in $pkgs; do
             now=$(date +%s); diff=$((now - ${LAST[$pkg]:-0}))
@@ -306,6 +308,18 @@ cmd_run() {
                 LAST[$pkg]=$(date +%s)
             fi
         done
+
+        # Ép rejoin định kỳ: kể cả clone còn sống nhưng đã trôi về Home.
+        if [ "${REJOIN_EVERY:-0}" -gt 0 ] && [ $(( $(date +%s) - last_periodic )) -ge "$REJOIN_EVERY" ]; then
+            log "ép rejoin định kỳ tất cả clone (mỗi ${REJOIN_EVERY}s)"
+            for pkg in $pkgs; do
+                wait_for_net
+                force_stop_pkg "$pkg"; sleep 1; launch_pkg "$pkg"; sleep 2
+                LAST[$pkg]=$(date +%s)
+            done
+            last_periodic=$(date +%s)
+        fi
+
         sleep "$CHECK_INTERVAL"
     done
 }
