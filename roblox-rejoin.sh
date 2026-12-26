@@ -19,6 +19,7 @@ REJOIN_DELAY=8
 LAUNCH_GRACE=45
 REQUIRE_FOREGROUND=1
 REJOIN_EVERY=0
+DELTA_AUTOEXEC="/storage/emulated/0/Delta/Autoexecute"
 NET_CHECK=8.8.8.8:53
 NET_MAX_TRIES=40
 WATCH_LOGCAT=1
@@ -238,6 +239,27 @@ cmd_stop() {
     [ "$n" = 1 ] && echo "đã dừng rejoiner" || echo "không thấy tiến trình đang chạy"
 }
 
+# Chép autorejoin.lua vào thư mục autoexec của Delta -> vào game là tự chạy, khỏi
+# dán tay (kiểu QH). Cần root để ghi vào bộ nhớ chung. Nhiều clone dùng chung 1
+# thư mục Delta nên chỉ cần chép 1 lần.
+cmd_install_lua() {
+    local dir="${DELTA_AUTOEXEC:-/storage/emulated/0/Delta/Autoexecute}"
+    local src="$SCRIPT_DIR/autorejoin.lua"
+    [ -f "$src" ] || { echo "LỖI: không thấy $src (chạy trong thư mục repo)"; exit 1; }
+    run_priv "mkdir -p '$dir'" 2>/dev/null
+    if run_priv "cp '$src' '$dir/autorejoin.lua'" 2>/dev/null; then
+        run_priv "chmod 644 '$dir/autorejoin.lua'" 2>/dev/null
+        echo "đã chép autorejoin.lua -> $dir"
+        echo "Delta vào game sẽ tự chạy. Vào lại game (hoặc rejoin) để kích hoạt."
+        run_priv "ls -l '$dir'" 2>/dev/null
+    else
+        echo "LỖI: không ghi được vào $dir"
+        echo "Kiểm tra thư mục autoexec của executor:"
+        echo "  su -c \"find /storage/emulated/0 /data/data -type d -iname 'Autoexec*' 2>/dev/null\""
+        echo "rồi đặt DELTA_AUTOEXEC trong rejoin.conf cho đúng."
+    fi
+}
+
 cmd_install_boot() {
     local boot="$HOME/.termux/boot"
     mkdir -p "$boot"
@@ -338,6 +360,7 @@ case "${1:-run}" in
     open)         cmd_open ;;
     detect)       cmd_detect ;;
     stop)         cmd_stop ;;
+    install-lua)  cmd_install_lua ;;
     install-boot) cmd_install_boot ;;
     help|-h|--help)
         cat <<EOF
@@ -350,6 +373,7 @@ Lệnh:
   open           Mở (tất cả) app một lần rồi thoát.
   detect         Dò root, liệt kê gói/clone, xem app đang hiển thị.
   stop           Dừng tiến trình giám sát đang chạy.
+  install-lua    Chép autorejoin.lua vào autoexec Delta -> vào game tự rejoin.
   install-boot   Tạo script tự chạy khi khởi động (Termux:Boot).
   help           Hiện trợ giúp này.
 

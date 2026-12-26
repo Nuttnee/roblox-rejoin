@@ -50,7 +50,13 @@ REQUIRE_FOREGROUND=1
 # kể cả clone còn sống nhưng đã trôi về Home (disconnect mà app vẫn chạy). Đây là
 # cách chắc ăn nhất để clone luôn ở trong game. 0 = tắt.
 # Nhiều clone nên bật, ví dụ 600 (10 phút) hoặc 300 (5 phút).
+# Nếu đã dùng autorejoin.lua (rejoin trong game) thì để 0, chỉ để bash lo app crash.
 REJOIN_EVERY=0
+
+# Thư mục autoexec của executor Delta (dùng cho lệnh `install-lua`). Nhiều clone
+# thường dùng chung thư mục này. Tìm bằng:
+#   su -c "find /storage/emulated/0 /data/data -type d -iname 'Autoexec*' 2>/dev/null"
+DELTA_AUTOEXEC="/storage/emulated/0/Delta/Autoexecute"
 
 # --- Đích rejoin: PRIVATE SERVER (VIP) LINK ---
 # Nếu đặt, nó được ƯU TIÊN hơn DEEPLINK/PLACE_ID -> rejoin thẳng vào VIP server.
