@@ -85,10 +85,26 @@ PACKAGES="vip.qixovboecvuq vip.bborxqoypqmv"
 
 Lấy tên gói clone: `su -c "pm list packages -3" | grep -iE 'roblox|vip\.'`
 
-Script sẽ mở từng clone bằng `am start -p <gói>` (không hiện bảng chọn app) vào
-cùng đích (`PLACE_ID` hoặc `PRIVATE_SERVER_LINK`), và canh rejoin từng clone.
-Vì chỉ một app foreground được tại một thời điểm, chế độ nhiều clone **chỉ canh
-theo tiến trình bị chết** (bỏ qua foreground/logcat).
+Với app clone, Android **bỏ qua `-p`** và luôn đẩy link vào clone mặc định, nên
+phải gọi đích danh **component** của từng clone. Đặt `LAUNCH_ACTIVITY` (phần sau
+dấu `/`), lấy bằng:
+
+```bash
+su -c "cmd package query-activities --brief -a android.intent.action.VIEW -d 'https://www.roblox.com/share?code=x&type=Server'"
+```
+
+thường là `com.roblox.client.ActivityProtocolLaunch`. Khi đó config:
+
+```
+PACKAGES="vip.qixovboecvuq vip.bborxqoypqmv"
+LAUNCH_ACTIVITY="com.roblox.client.ActivityProtocolLaunch"
+PRIVATE_SERVER_LINK="https://www.roblox.com/share?code=...&type=Server"
+```
+
+Script mở từng clone bằng `am start -n <gói>/<LAUNCH_ACTIVITY> -d <đích>` (đúng
+clone, không lộn), và canh rejoin từng clone. Vì chỉ một app foreground được tại
+một thời điểm, chế độ nhiều clone **chỉ canh theo tiến trình bị chết** (bỏ qua
+foreground/logcat). Roblox gốc (1 app) thì để `LAUNCH_ACTIVITY` trống.
 
 ## Dùng
 

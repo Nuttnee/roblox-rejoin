@@ -8,6 +8,7 @@
 # ---- mặc định (ghi đè bởi rejoin.conf) ----
 PACKAGE=""
 PACKAGES=""
+LAUNCH_ACTIVITY=""
 DEEPLINK="roblox://placeID={PLACE_ID}"
 PLACE_ID=""
 PRIVATE_SERVER_LINK=""
@@ -71,12 +72,18 @@ target_url() {
     fi
 }
 
-# Mở một gói cụ thể vào đích. -p ghim intent vào đúng gói đó -> không hiện bảng
-# chọn app khi có nhiều clone cùng nhận link roblox.
+# Mở một gói cụ thể vào đích.
+#  - LAUNCH_ACTIVITY đặt: gọi đích danh component (pkg/activity). Bắt buộc cho
+#    app clone, vì -p bị bỏ qua và link luôn bị đẩy về clone mặc định.
+#  - không đặt: dùng -p (đủ cho Roblox gốc, 1 app).
+#  - không có đích: mở bằng launcher.
 launch_pkg() {
     local pkg="$1" url; url="$(target_url)"
-    if [ -n "$url" ]; then
-        log "mở [$pkg]: $url"
+    if [ -n "$url" ] && [ -n "$LAUNCH_ACTIVITY" ]; then
+        log "mở [$pkg/$LAUNCH_ACTIVITY] -> $url"
+        run_priv "am start -n $pkg/$LAUNCH_ACTIVITY -a android.intent.action.VIEW -d '$url'" >/dev/null 2>&1
+    elif [ -n "$url" ]; then
+        log "mở [$pkg] (-p): $url"
         run_priv "am start -a android.intent.action.VIEW -d '$url' -p $pkg" >/dev/null 2>&1
     else
         log "mở [$pkg] bằng launcher"
@@ -168,8 +175,14 @@ cmd_setup() {
     read -r -p "Tên gói Roblox (cách nhau dấu cách nếu nhiều clone) [${PACKAGES:-${PACKAGE:-com.roblox.client}}]: " ans
     [ -z "$ans" ] && ans="${PACKAGES:-${PACKAGE:-com.roblox.client}}"
     case "$ans" in
-        *" "*) set_conf PACKAGES "$ans"; set_conf PACKAGE "" ;;
-        *)     set_conf PACKAGE "$ans"; set_conf PACKAGES "" ;;
+        *" "*)
+            set_conf PACKAGES "$ans"; set_conf PACKAGE ""
+            local act
+            read -r -p "Component mở clone [com.roblox.client.ActivityProtocolLaunch]: " act
+            [ -z "$act" ] && act="com.roblox.client.ActivityProtocolLaunch"
+            set_conf LAUNCH_ACTIVITY "$act"
+            ;;
+        *)     set_conf PACKAGE "$ans"; set_conf PACKAGES ""; set_conf LAUNCH_ACTIVITY "" ;;
     esac
 
     echo
@@ -185,7 +198,7 @@ cmd_setup() {
 
     echo
     echo "Đã lưu vào $CONF:"
-    grep -E '^(PACKAGE|PACKAGES|PLACE_ID|PRIVATE_SERVER_LINK)=' "$CONF"
+    grep -E '^(PACKAGE|PACKAGES|LAUNCH_ACTIVITY|PLACE_ID|PRIVATE_SERVER_LINK)=' "$CONF"
     echo
     echo "Chạy ngay: ./roblox-rejoin.sh run"
 }
