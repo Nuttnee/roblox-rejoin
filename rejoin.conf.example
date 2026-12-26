@@ -58,6 +58,10 @@ REJOIN_EVERY=0
 #   su -c "find /storage/emulated/0 /data/data -type d -iname 'Autoexec*' 2>/dev/null"
 DELTA_AUTOEXEC="/storage/emulated/0/Delta/Autoexecute"
 
+# Hiện bảng trạng thái "đang chạy" trên thanh thông báo Termux (1=bật, 0=tắt).
+# Cần: pkg install termux-api  + cài app Termux:API. Thiếu thì tự bỏ qua.
+NOTIFY=1
+
 # --- Đích rejoin: PRIVATE SERVER (VIP) LINK ---
 # Nếu đặt, nó được ƯU TIÊN hơn DEEPLINK/PLACE_ID -> rejoin thẳng vào VIP server.
 # Lấy link trong Roblox: vào VIP server -> nút tạo/sao chép link. Dạng:

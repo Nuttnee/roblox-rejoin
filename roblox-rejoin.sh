@@ -20,6 +20,7 @@ LAUNCH_GRACE=45
 REQUIRE_FOREGROUND=1
 REJOIN_EVERY=0
 DELTA_AUTOEXEC="/storage/emulated/0/Delta/Autoexecute"
+NOTIFY=1
 NET_CHECK=8.8.8.8:53
 NET_MAX_TRIES=40
 WATCH_LOGCAT=1
@@ -40,6 +41,19 @@ log() {
     local msg="[$(date '+%Y-%m-%d %H:%M:%S')] $*"
     echo "$msg"
     echo "$msg" >> "$LOG_FILE" 2>/dev/null
+}
+
+# Bảng trạng thái trên thanh thông báo (cần: pkg install termux-api + app Termux:API).
+# Thiếu thì tự bỏ qua, không lỗi.
+notify() {
+    [ "${NOTIFY:-1}" = 1 ] || return 0
+    command -v termux-notification >/dev/null 2>&1 || return 0
+    termux-notification --id roblox-rejoin --title "roblox-rejoin — đang chạy" \
+        --content "$1" --ongoing --alert-once >/dev/null 2>&1
+}
+notify_remove() {
+    command -v termux-notification-remove >/dev/null 2>&1 \
+        && termux-notification-remove roblox-rejoin >/dev/null 2>&1
 }
 
 # ---- root. Android chặn tiến trình thường đọc trạng thái app khác và không cho
@@ -147,6 +161,7 @@ disconnected() { [ -s "$(pkg_flag "$1")" ]; }
 cleanup() {
     run_priv "pkill -f 'logcat --pid='" 2>/dev/null
     rm -f "$PIDFILE" 2>/dev/null
+    notify_remove
     log "đã dừng"
     exit 0
 }
@@ -298,7 +313,8 @@ cmd_run() {
     log "bắt đầu (root=$ROOT, multi=$multi, pkgs=$pkgs, target=${PRIVATE_SERVER_LINK:-place:${PLACE_ID:-none}})"
 
     declare -A LAST
-    local pkg now diff need reason last_periodic pid
+    local pkg now diff need reason last_periodic pid rejoins=0
+    notify "canh: $pkgs • bắt đầu $(date +%H:%M:%S)"
 
     # Mở lần đầu: HARD_REJOIN -> tắt hẳn + mở lại từng clone để CHẮC CHẮN vào game
     # (clone đứng ở Home vẫn "sống"; nếu chỉ kiểm tiến trình sẽ bỏ sót, không vào).
@@ -336,6 +352,8 @@ cmd_run() {
                 [ "$HARD_REJOIN" = 1 ] && { force_stop_pkg "$pkg"; sleep 1; }
                 launch_pkg "$pkg"
                 LAST[$pkg]=$(date +%s)
+                rejoins=$((rejoins + 1))
+                notify "rejoin $rejoins lần • [$pkg] • $(date +%H:%M:%S)"
             fi
         done
 
@@ -350,6 +368,7 @@ cmd_run() {
             last_periodic=$(date +%s)
         fi
 
+        notify "canh: $pkgs • rejoin $rejoins lần • $(date +%H:%M:%S)"
         sleep "$CHECK_INTERVAL"
     done
 }
