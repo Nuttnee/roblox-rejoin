@@ -27,10 +27,10 @@ sed -i 's/\r$//' roblox-rejoin.sh rejoin.conf && \
 ./roblox-rejoin.sh detect
 ```
 
-Sau đó điền cấu hình rồi chạy:
+Sau đó nhập cấu hình từng bước (dễ nhất, script tự hỏi rồi tự ghi vào file):
 
 ```bash
-nano rejoin.conf     # điền PACKAGE + PLACE_ID (hoặc PRIVATE_SERVER_LINK)
+./roblox-rejoin.sh setup
 ./roblox-rejoin.sh run
 ```
 
@@ -77,6 +77,7 @@ văng, script mở thẳng link này để vào lại **đúng VIP server** đó
 ## Dùng
 
 ```bash
+./roblox-rejoin.sh setup    # nhập cấu hình từng bước (dễ nhất)
 ./roblox-rejoin.sh run      # giám sát + tự rejoin (Ctrl+C để dừng)
 ./roblox-rejoin.sh stop     # dừng tiến trình giám sát đang chạy
 ./roblox-rejoin.sh open     # chỉ mở app một lần

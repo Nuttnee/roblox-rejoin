@@ -170,6 +170,49 @@ cmd_detect() {
     resumed_activity || echo "(không đọc được — cần root)"
 }
 
+# Ghi/đổi một khóa trong file config, giữ nguyên phần còn lại. Thuần bash nên
+# giá trị chứa ký tự lạ (link có ? & =) vẫn an toàn.
+set_conf() {
+    local key="$1" val="$2" f="$CONF" tmp="$CONF.tmp.$$" found=0 line
+    while IFS= read -r line || [ -n "$line" ]; do
+        if [ "${line#"$key"=}" != "$line" ]; then
+            printf '%s="%s"\n' "$key" "$val"; found=1
+        else
+            printf '%s\n' "$line"
+        fi
+    done < "$f" > "$tmp"
+    [ "$found" = 0 ] && printf '%s="%s"\n' "$key" "$val" >> "$tmp"
+    mv "$tmp" "$f"
+}
+
+# Nhập cấu hình từng bước (dễ hơn sửa file tay trên điện thoại).
+cmd_setup() {
+    echo "=== Thiết lập roblox-rejoin (Enter = giữ mặc định) ==="
+    local ans
+    read -r -p "Tên gói Roblox [${PACKAGE:-com.roblox.client}]: " ans
+    [ -z "$ans" ] && ans="${PACKAGE:-com.roblox.client}"
+    set_conf PACKAGE "$ans"
+
+    echo
+    echo "Đích rejoin:  1) Place ID (server công khai)   2) Private server (VIP) link"
+    read -r -p "Chọn [1/2]: " ans
+    if [ "$ans" = "2" ]; then
+        read -r -p "Dán link VIP server: " ans
+        set_conf PRIVATE_SERVER_LINK "$ans"
+        set_conf PLACE_ID ""
+    else
+        read -r -p "Nhập Place ID (số): " ans
+        set_conf PLACE_ID "$ans"
+        set_conf PRIVATE_SERVER_LINK ""
+    fi
+
+    echo
+    echo "Đã lưu vào $CONF:"
+    grep -E '^(PACKAGE|PLACE_ID|PRIVATE_SERVER_LINK)=' "$CONF"
+    echo
+    echo "Chạy ngay: ./roblox-rejoin.sh run"
+}
+
 cmd_open() {
     wait_for_net
     launch_app
@@ -255,6 +298,7 @@ cmd_run() {
 
 case "${1:-run}" in
     run)          cmd_run ;;
+    setup)        cmd_setup ;;
     open)         cmd_open ;;
     detect)       cmd_detect ;;
     stop)         cmd_stop ;;
@@ -265,6 +309,7 @@ roblox-rejoin — giám sát & mở lại Roblox (Android/Termux), chạy cục 
 
 Lệnh:
   run            Giám sát và tự rejoin (mặc định).
+  setup          Nhập cấu hình từng bước (dễ nhất, khỏi sửa file tay).
   open           Mở app Roblox một lần rồi thoát.
   detect         Dò root, liệt kê gói Roblox, xem app đang hiển thị.
   stop           Dừng tiến trình giám sát đang chạy.
