@@ -212,13 +212,14 @@ cmd_open() {
 }
 
 cmd_stop() {
-    if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
-        kill "$(cat "$PIDFILE")" 2>/dev/null
-        echo "đã gửi tín hiệu dừng tới pid $(cat "$PIDFILE")"
-    else
-        pkill -f "roblox-rejoin.sh run" 2>/dev/null && echo "đã dừng (theo tên)" || echo "không thấy tiến trình đang chạy"
+    local n=0
+    if [ -f "$PIDFILE" ]; then
+        kill "$(cat "$PIDFILE")" 2>/dev/null && n=1
+        rm -f "$PIDFILE" 2>/dev/null
     fi
-    rm -f "$PIDFILE" 2>/dev/null
+    # Dọn sạch mọi bản còn sót (phòng khi lỡ chạy nhiều lần).
+    pkill -f "roblox-rejoin.sh run" 2>/dev/null && n=1
+    [ "$n" = 1 ] && echo "đã dừng rejoiner" || echo "không thấy tiến trình đang chạy"
 }
 
 cmd_install_boot() {
@@ -241,6 +242,15 @@ cmd_run() {
         log "LƯU Ý: chưa có đích (PLACE_ID/PRIVATE_SERVER_LINK) — chỉ mở app, không vào place/VIP cụ thể"
     fi
     [ "$ROOT" != 1 ] && log "CẢNH BÁO: không root — không đọc được tiến trình app, giám sát sẽ không chạy đúng (xem README)"
+
+    # Chống chạy trùng: nếu đã có 1 bản sống thì thoát, tránh nhiều bản đánh nhau.
+    if [ -f "$PIDFILE" ]; then
+        local old; old="$(cat "$PIDFILE" 2>/dev/null)"
+        if [ -n "$old" ] && [ "$old" != "$$" ] && kill -0 "$old" 2>/dev/null; then
+            log "đã có 1 bản đang chạy (pid $old). Dừng trước: ./roblox-rejoin.sh stop"
+            exit 1
+        fi
+    fi
 
     echo $$ > "$PIDFILE"
     trap cleanup INT TERM
