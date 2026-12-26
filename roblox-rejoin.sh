@@ -33,8 +33,7 @@ CONF="${REJOIN_CONF:-$SCRIPT_DIR/rejoin.conf}"
 [ -f "$CONF" ] && . "$CONF"
 
 PIDFILE="$HOME/.roblox-rejoin.pid"
-FLAG="$HOME/.roblox-rejoin.disc"
-LOGCAT_PID=""
+declare -A WATCH   # WATCH[gói] = PID của clone mà logcat đang theo dõi
 
 log() {
     local msg="[$(date '+%Y-%m-%d %H:%M:%S')] $*"
@@ -118,25 +117,34 @@ wait_for_net() {
     done
 }
 
-start_logcat_watch() {
-    [ "$WATCH_LOGCAT" = 1 ] || return 0
-    [ "$ROOT" = 1 ] || { log "WATCH_LOGCAT bật nhưng không root — bỏ qua"; return 0; }
-    : > "$FLAG"
-    run_priv "logcat -c" 2>/dev/null
-    (
-        run_priv "logcat" 2>/dev/null \
-        | grep --line-buffered -iE "$DISCONNECT_REGEX" \
-        | while IFS= read -r line; do echo "$line" >> "$FLAG"; done
-    ) &
-    LOGCAT_PID=$!
-    log "theo dõi logcat (pid $LOGCAT_PID)"
+# File cờ "mất kết nối" cho từng gói.
+pkg_flag() { printf '%s/.rrej.%s' "$HOME" "$(printf '%s' "$1" | tr -c 'a-zA-Z0-9' '_')"; }
+
+# Bật/giữ logcat theo dõi ĐÚNG pid hiện tại của clone. Đọc log của chính Roblox
+# để bắt disconnect — KHÔNG inject gì vào app. PID đổi -> dựng lại watcher.
+ensure_watch() {
+    local pkg="$1" pid="$2" f; f="$(pkg_flag "$pkg")"
+    { [ "$WATCH_LOGCAT" = 1 ] && [ "$ROOT" = 1 ]; } || return 0
+    [ "${WATCH[$pkg]}" = "$pid" ] && return 0
+    [ -n "${WATCH[$pkg]}" ] && run_priv "pkill -f 'logcat --pid=${WATCH[$pkg]}'" 2>/dev/null
+    : > "$f"
+    ( run_priv "logcat --pid=$pid" 2>/dev/null \
+        | grep --line-buffered -iE "$DISCONNECT_REGEX" >> "$f" ) &
+    WATCH[$pkg]="$pid"
 }
 
-disconnect_flagged() { [ -s "$FLAG" ]; }
-clear_flag() { : > "$FLAG" 2>/dev/null; }
+# Dọn watcher + cờ của 1 gói (trước khi rejoin).
+reset_watch() {
+    local pkg="$1"
+    [ -n "${WATCH[$pkg]}" ] && run_priv "pkill -f 'logcat --pid=${WATCH[$pkg]}'" 2>/dev/null
+    WATCH[$pkg]=""
+    : > "$(pkg_flag "$pkg")" 2>/dev/null
+}
+
+disconnected() { [ -s "$(pkg_flag "$1")" ]; }
 
 cleanup() {
-    [ -n "$LOGCAT_PID" ] && kill "$LOGCAT_PID" 2>/dev/null
+    run_priv "pkill -f 'logcat --pid='" 2>/dev/null
     rm -f "$PIDFILE" 2>/dev/null
     log "đã dừng"
     exit 0
@@ -267,12 +275,8 @@ cmd_run() {
     [ "$(echo "$pkgs" | wc -w)" -gt 1 ] && multi=1
     log "bắt đầu (root=$ROOT, multi=$multi, pkgs=$pkgs, target=${PRIVATE_SERVER_LINK:-place:${PLACE_ID:-none}})"
 
-    # Nhiều clone: chỉ 1 app foreground được, nên multi-mode canh theo tiến trình
-    # chết. logcat disconnect không gắn được với clone nào -> chỉ dùng khi 1 gói.
-    [ "$multi" = 0 ] && start_logcat_watch
-
     declare -A LAST
-    local pkg now diff need reason last_periodic
+    local pkg now diff need reason last_periodic pid
 
     # Mở lần đầu: HARD_REJOIN -> tắt hẳn + mở lại từng clone để CHẮC CHẮN vào game
     # (clone đứng ở Home vẫn "sống"; nếu chỉ kiểm tiến trình sẽ bỏ sót, không vào).
@@ -290,19 +294,23 @@ cmd_run() {
     while true; do
         for pkg in $pkgs; do
             now=$(date +%s); diff=$((now - ${LAST[$pkg]:-0}))
+            pid="$(pkg_pid "$pkg")"
             need=0; reason=""
-            if [ -z "$(pkg_pid "$pkg")" ]; then
+            if [ -z "$pid" ]; then
                 need=1; reason="tiến trình chết"
-            elif [ "$multi" = 0 ] && [ "$REQUIRE_FOREGROUND" = 1 ] && ! resumed_activity | grep -q "$pkg"; then
-                need=1; reason="không ở foreground"
-            elif [ "$multi" = 0 ] && disconnect_flagged; then
-                need=1; reason="log báo mất kết nối"; clear_flag
+            else
+                ensure_watch "$pkg" "$pid"
+                if disconnected "$pkg"; then
+                    need=1; reason="log Roblox báo mất kết nối"
+                elif [ "$multi" = 0 ] && [ "$REQUIRE_FOREGROUND" = 1 ] && ! resumed_activity | grep -q "$pkg"; then
+                    need=1; reason="không ở foreground"
+                fi
             fi
             if [ "$need" = 1 ] && [ "$diff" -ge "$LAUNCH_GRACE" ]; then
                 log "rejoin [$pkg]: $reason (sau ${REJOIN_DELAY}s)"
                 wait_for_net
                 sleep "$REJOIN_DELAY"
-                clear_flag
+                reset_watch "$pkg"
                 [ "$HARD_REJOIN" = 1 ] && { force_stop_pkg "$pkg"; sleep 1; }
                 launch_pkg "$pkg"
                 LAST[$pkg]=$(date +%s)
