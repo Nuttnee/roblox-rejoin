@@ -174,9 +174,6 @@ có `LAUNCH_GRACE` giây ân hạn để qua màn loading, tránh mở lại li�
   đúng place, để `DEEPLINK=""` và chấp nhận chỉ mở app.
 - Chưa chạy thử trên thiết bị Android thật ở đây; đã kiểm cú pháp bash. Lần chạy
   đầu nên theo dõi `~/roblox-rejoin.log` để chỉnh `LAUNCH_GRACE`/regex cho khớp máy.
-
-## Khác gì tool gốc
-
-Bản này **chỉ** làm việc rejoin. Đã bỏ hết: kênh WebSocket điều khiển từ xa,
+- Bản này **chỉ** làm việc rejoin. Đã bỏ hết: kênh WebSocket điều khiển từ xa,
 remote shell, chụp màn hình từ xa, pool/inject cookie tài khoản, license theo
 HWID, và cơ chế tự cập nhật bằng `git clone`. Không có binary đóng — chỉ script.
