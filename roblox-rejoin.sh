@@ -26,6 +26,9 @@ LOG_FILE="$HOME/roblox-rejoin.log"
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 CONF="${REJOIN_CONF:-$SCRIPT_DIR/rejoin.conf}"
+# rejoin.conf nằm ngoài git (xem .gitignore) để pull không ghi đè cấu hình của
+# bạn. Bản mới (clone lần đầu) chưa có -> tạo từ rejoin.conf.example.
+[ ! -f "$CONF" ] && [ -f "$SCRIPT_DIR/rejoin.conf.example" ] && cp "$SCRIPT_DIR/rejoin.conf.example" "$CONF"
 [ -f "$CONF" ] && . "$CONF"
 
 PIDFILE="$HOME/.roblox-rejoin.pid"

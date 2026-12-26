@@ -2,3 +2,4 @@
 *.log
 .roblox-rejoin.pid
 .roblox-rejoin.disc
+rejoin.conf
